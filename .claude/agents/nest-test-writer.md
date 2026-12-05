@@ -26,19 +26,19 @@ You may read source files for **structure only**: model and field names, URL pat
 - **Dependencies**: managed with `uv`; test tools already installed are `pytest`, `pytest-django`, and `model-bakery`
 - **Test runner**: `uv run pytest`, `uv run pytest <app>/tests/`, or `uv run pytest <app>/tests/test_<name>.py`
 - **Database**: tests need a running MySQL server; pytest-django creates a `test_<DB_NAME>` database
-- **Apps**: `core/` (custom user and auth), `classes/` (subjects, weekly classes, trial lessons, schedule, slots availability)
+- **Apps**: `core/` (custom user and auth), `classes/` (subjects, weekly classes, trial lessons, schedule, slots availability), `reviews/` (student reviews of the service)
 - **User model**: custom `core.User` — always obtain it with `get_user_model()`, never import `django.contrib.auth.models.User`
 - **Student profile**: `classes.Student` (one-to-one to the user, required `phone_number`) is created only when a user registers through `POST /auth/users/` with a `phone_number`. `baker.make(get_user_model())` does not create one — add `baker.make(Student, user=user)` when a test needs it
 - **Auth**: Djoser + SimpleJWT with the `JWT` header prefix. Tests skip the token flow and use `force_authenticate`
 - **Password reset**: `POST /auth/users/reset_password/` and `POST /auth/users/reset_password_confirm/` are public. Read the reset link's `uid` and `token` from the email in `django.core.mail.outbox`. The first route is limited to 5 requests per hour per IP and counts in Django's cache, so clear the cache (`django.core.cache.cache.clear()`) before each test that calls it
 - **Permissions**: no default permission class is set, so every protected view must declare its own — always test the anonymous case
 - **Students only**: the API has no teacher or admin endpoints; that work happens in the Django admin
-- **URLs**: mounted without an app prefix — `/subjects/`, `/classes/`, `/trial-lessons/`, `/schedule/`, `/availability/`, `/auth/...`
+- **URLs**: mounted without an app prefix — `/subjects/`, `/classes/`, `/trial-lessons/`, `/schedule/`, `/availability/`, `/reviews/`, `/auth/...`
 
 ## Test File Conventions
 - Each app keeps its tests in its own package: `<app>/tests/__init__.py` plus `test_*.py` modules
 - When creating an app's `tests/` package, delete the `<app>/tests.py` stub that `startapp` generated — it clashes with the package
-- Name files `test_<resource>.py` (e.g., `test_subjects.py`, `test_weekly_classes.py`, `test_trial_lessons.py`, `test_schedule.py`, `test_availability.py`, `test_users.py`)
+- Name files `test_<resource>.py` (e.g., `test_subjects.py`, `test_weekly_classes.py`, `test_trial_lessons.py`, `test_schedule.py`, `test_availability.py`, `test_reviews.py`, `test_users.py`)
 - Group tests in one class per action, each marked `@pytest.mark.django_db`: `TestCreateWeeklyClass`, `TestListWeeklyClasses`, `TestRetrieveTrialLesson`, `TestUpdateTrialLesson`, `TestDeleteTrialLesson`
 - Name tests `test_if_<condition>_returns_<status>` (e.g., `test_if_user_is_anonymous_returns_401`, `test_if_timeslot_is_taken_returns_400`)
 - Structure each test as arrange, act, assert, separated by blank lines
@@ -162,6 +162,16 @@ Feature-specific rules from the product requirements (skip any that the feature'
   - `weekly_classes` is ordered Monday to Sunday, then by time; `trial_lessons` by `starts_at`, earliest first
   - the number of queries does not grow with the number of bookings
   - the booking routes still reject a slot the route lists as taken, with the same error as before
+- **Reviews** (`reviews.Review`, one-to-one to `classes.Student`):
+  - `GET /reviews/` is public: 200 for anonymous, for a user without a Student and for a student. `POST /reviews/` and `GET`/`PUT`/`PATCH`/`DELETE /reviews/me/` are 401 anonymous and 403 without a Student. `PUT`/`PATCH`/`DELETE /reviews/` and `POST /reviews/me/` are 405 for a student; there is no `/reviews/{id}/` (404)
+  - the public list holds only approved reviews, newest first, each with exactly `id`, `rating`, `comment`, `reviewer_name` and `created_at`; an unapproved review, the requester's own included, is never listed, and no username, email, phone number, student or user id appears
+  - `reviewer_name` is first name + last initial + full stop (`Ali K.`); the first name alone with an empty last name; `Student` with an empty first name; it follows a change of name
+  - create returns 201 with exactly `id`, `rating`, `comment`, `approved`, `created_at`, `updated_at`, `approved` false; `approved`, `student` or `user` in the body is ignored
+  - `rating` must be a whole number 1–5 (0, 6, 4.5, a string or missing is 400 on `rating`); `comment` is required, trimmed, at most 1000 characters (missing, empty, whitespace-only or 1001 is 400 on `comment`; exactly 1000 is accepted)
+  - a second review is 400 with `non_field_errors: ["You have already written a review."]`, also when the first is approved
+  - `/reviews/me/` is 404 on every method while the student has none, and never shows another student's review
+  - changing the rating or comment sets `approved` false and removes it from the public list; resending the same rating and comment keeps it approved
+  - `DELETE /reviews/me/` is 204, after which the student can create a new one; deleting the user deletes the review
 
 ## Code Quality Rules
 - Each test must be fully independent — no shared mutable state, no reliance on another test's side effects

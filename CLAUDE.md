@@ -12,7 +12,7 @@ Django 6.1 + Django REST Framework API on Python 3.14, backed by MySQL. Dependen
 
 ## Product requirements
 
-All six requirements are built (see Implemented vs Stub Routes). The numbering 1–6 matches the spec numbers (requirement 2 is `.claude/specs/02-subjects.md`) and is referenced by the slash commands ("Product requirements 4"), so keep it stable.
+All seven requirements are built (see Implemented vs Stub Routes). The numbering 1–7 matches the spec numbers (requirement 2 is `.claude/specs/02-subjects.md`) and is referenced by the slash commands ("Product requirements 4"), so keep it stable.
 
 1. **Users and student profile** — a user registers with username, email, password, first and last name and a phone number, and logs in with a JWT. Auth is delegated to Djoser + SimpleJWT; Architecture > Auth describes how it is built.
    - Email is unique.
@@ -85,11 +85,22 @@ All six requirements are built (see Implemented vs Stub Routes). The numbering 1
      - Trial lesson picker: grey out every date that falls on a `weekly_classes` day + time, and every exact `starts_at` in `trial_lessons` (a trial lesson does not block the same weekday + hour on other dates). When editing their trial lesson, its own `starts_at` stays selectable.
    - It does not replace the server-side checks: a slot can be taken between loading the picker and submitting, so `/classes/` and `/trial-lessons/` keep their clash validation and errors as they are.
    - There are no tutor working hours: every hour of every day is bookable, and the route returns no working hours.
+7. **Reviews** — a student reviews the Science Nest service as a whole (not a subject or a class) with a star rating and a written comment. A review is shown publicly once an admin approves it.
+   - A review has a `rating`, a whole number from 1 to 5, and a `comment`, plain text of at most 1000 characters. Both are required; a comment that is empty or only whitespace is rejected.
+   - A review belongs to a Student, not directly to the user. Any registered student can write one, whether or not they have booked a class or a trial lesson. Anonymous is 401 and a logged-in user without a Student gets 403 on every review route except the public list. Deleting the student deletes their review.
+   - Each student can write only one review; reject a second with a 400 on the server and back it with a database uniqueness constraint (the one-to-one from the review to the Student).
+   - The student reads, edits (`PUT` / `PATCH`) and deletes their own review at `/reviews/me/`, which is a 404 while they have none. Deleting it lets them write a new one.
+   - A new review is hidden until an admin approves it in the Django admin. When the student changes its rating or comment, it is hidden again until an admin re-approves it. The `approved` flag is read-only in the API.
+   - `GET /reviews/` is public: anyone, logged in or not, lists the approved reviews, newest first, as `id`, `rating`, `comment`, `reviewer_name` and `created_at`. It never lists an unapproved review, the student's own included, and never returns the reviewer's username, email, phone number, user id or student id.
+   - `reviewer_name` is the reviewer's first name and the first letter of their last name with a full stop (`Ali K.` for Ali Khan). It is worked out on every request, so it follows a change of name.
+   - `/reviews/me/` returns `id`, `rating`, `comment`, `approved`, `created_at` and `updated_at`, so the student can see whether their review is waiting for approval.
+   - There is no average rating, no pagination and no route that retrieves one review by its id.
+   - In the Django admin an admin approves or un-approves a review, edits its rating and comment, and deletes it. An admin's edit does not change `approved`.
 
 ## API conventions
 
 - The API serves students only. Everything teacher- or admin-side (managing subjects, viewing and editing all students' classes and trial lessons, managing users) is done in the Django admin site, so register every model in `admin.py` and do not build teacher-facing endpoints.
-- Scope every booking queryset to `request.user`; a student must never see or modify another student's classes or trial lessons. Timeslot clash checks are the exception: they must look at every user's bookings. `/availability/` is the other exception: it reads every student's bookings but returns only their `day`, `time`, `starts_at` and `mine`.
+- Scope every booking queryset to `request.user`; a student must never see or modify another student's classes or trial lessons. Timeslot clash checks are the exception: they must look at every user's bookings. `/availability/` is the other exception: it reads every student's bookings but returns only their `day`, `time`, `starts_at` and `mine`. A student's review is scoped to `request.user` in the same way; the public `GET /reviews/` is the one route that lists other students' data, and only approved reviews, with only `id`, `rating`, `comment`, `reviewer_name` and `created_at`.
 - Prefer `ModelViewSet` registered on a DRF router. When an endpoint does not map onto a model's CRUD (e.g. my schedule, which aggregates and totals), use whatever fits best (`APIView`, a generic view, or a viewset `@action`).
 - Enforce booking rules (full hour, no timeslot clash) on the server in serializers/models, backed by a database constraint where possible; do not rely on the frontend.
 - Every date and time in the database and the API is UTC. The server stores, compares and returns UTC; the frontend converts to and from the student's local time. Do not change `TIME_ZONE` or `USE_TZ`: DRF reads them.
@@ -113,6 +124,7 @@ Each feature goes through the same four steps, driven by the slash commands in `
 | `trial-lessons` | 4 | `.claude/specs/04-trial-lessons.md` | `/trial-lessons/` | `classes/tests/test_trial_lessons.py` |
 | `schedule` | 5 | `.claude/specs/05-schedule.md` | `/schedule/` | `classes/tests/test_schedule.py` |
 | `slots-availability` | 6 | `.claude/specs/06-slots-availability.md` | `/availability/` | `classes/tests/test_availability.py` |
+| `reviews` | 7 | `.claude/specs/07-reviews.md` | `/reviews/` | `reviews/tests/test_reviews.py` |
 
 - The test runner and both reviewers are read-only and never fix anything. An implementation bug is fixed in the main session; a test bug goes back to `nest-test-writer`. Never weaken, skip or delete a test to make it pass.
 - `/test-feature` and `/code-review-feature` refuse to run while the feature's routes are still marked Stub.
@@ -148,7 +160,7 @@ Settings load `.env` from the repo root via `python-dotenv`. Copy `.env.example`
 
 ## Testing
 
-Tests run through pytest with `pytest-django` and `model-bakery` (`pytest.ini` sets `DJANGO_SETTINGS_MODULE=config.settings`). Each app keeps its tests in its own `tests/` package: `<app>/tests/__init__.py` plus `test_*.py` modules (e.g. `core/tests/test_users.py`). `pytest.ini` does not set `python_files`, so only `test_*.py` / `*_test.py` files are collected.
+Tests run through pytest with `pytest-django` and `model-bakery` (`pytest.ini` sets `DJANGO_SETTINGS_MODULE=config.settings`). Each app (`core`, `classes`, `reviews`) keeps its tests in its own `tests/` package: `<app>/tests/__init__.py` plus `test_*.py` modules (e.g. `core/tests/test_users.py`, `reviews/tests/test_reviews.py`). `pytest.ini` does not set `python_files`, so only `test_*.py` / `*_test.py` files are collected.
 
 The `tests.py` stub that `startapp` generates is not collected and clashes with a `tests/` package of the same name — delete it when creating the app's `tests/` folder.
 
@@ -168,6 +180,7 @@ Tests are normally written by `nest-test-writer` through `/test-feature`. Tests 
 - `config/` — the Django project (settings, root URLconf, WSGI/ASGI). There is a single settings module; no per-environment split. `config/urls.py` also sets the Django admin's site header, site title and index title ("Science Nest administration", "Science Nest admin", "Site administration").
 - `core/` — custom user model, auth customisation, the registration signal that creates a user's `Student` profile, `core/throttling.py`, which rate-limits the password reset email route (see Password reset), and `core/middleware.py`, which runs the Django admin in Asia/Karachi (see Admin timezone). `core/urls.py` serves the one HTML page, a static landing page at `/` (`core/templates/core/index.html`, `core/static/core/styles.css`) linking to the frontend (the `FRONTEND_*` values) and the admin; it is not an API route.
 - `classes/` — domain app for the `Student` profile, subjects, weekly classes, trial lessons and the schedule; its models are `Student`, `Level`, `Subject`, `WeeklyClass` and `TrialLesson`. `classes/models.py` holds only the models; the code they share sits beside it: `constants.py` (error messages and constraint names), `validators.py`, `timeslots.py` (`DayOfWeek` and the weekly slot helpers), `querysets.py` and `rules.py`. A subject's levels are a many-to-many to `Level`, whose four rows are created by the data migration `classes/migrations/0005_seed_levels.py`. `SubjectViewSet` sets `lookup_field = "slug"`, so a subject is retrieved by its slug; `subject_slug_validator` in `validators.py` holds the slug's format, which is stricter than `SlugField`'s own. `classes/permissions.py` holds `IsStudent`, which booking views list after `IsAuthenticated` so a user without a Student gets 403, and `IsTrialLessonOpen`, the object-level permission that answers 403 when a locked trial lesson is edited or deleted. The rules that compare a weekly class with a trial lesson (`weekly_class_clash_error`, `trial_lesson_clash_error`) live in `classes/rules.py`, shared by the models' `clean()` and the serializers. Its viewsets are registered on the `SimpleRouter` in `classes/urls.py`, which `config/urls.py` mounts at the root (no app prefix). The schedule and availability are not viewsets: `ScheduleView` and `AvailabilityView` are `APIView`s on plain `path()`s beside the router's routes in the same file. `AvailabilityView` reads every student's weekly classes and upcoming trial lessons; `with_mine(student)`, shared by both querysets, annotates whether each one is the student's own, and `utc_slot(starts_at)` in `timeslots.py` gives a trial lesson's UTC weekday and time, the same helper `weekly_class_clash_error` uses. `WeeklyClass.price` is the one place a class is priced by its duration; the schedule's `price` and `weekly_cost` both come from it. `for_student(student)` on `WeeklyClassQuerySet` and `TrialLessonQuerySet` is the scoped queryset (one student's bookings, with subject and levels loaded) that the viewsets and the schedule share.
+- `reviews/` — the students' reviews of the service; its one model is `Review`, a one-to-one to `classes.Student` (`related_name="review"`, which is the one-review-per-student constraint) with `rating`, `comment`, `approved`, `created_at` and `updated_at`. `Review.reviewer_name` is the one place the public name ("Ali K.") is built. `ReviewViewSet` (`reviews/views.py`) is a `GenericViewSet` with only the list and create mixins, so the router makes no `/reviews/{id}/`; the student's own review is its `me` action (`/reviews/me/`, get, put, patch, delete), loaded from `request.user.student`. It is closed by default with `[IsAuthenticated, IsStudent]` (`IsStudent` from `classes/permissions.py`) and opens only `list` with `AllowAny`, which lists approved reviews through `PublicReviewSerializer`. `MyReviewSerializer.update()` is the one place `approved` is reset when a student changes the rating or comment; the admin never resets it. Error messages and constraint names are in `reviews/constants.py`. Its router in `reviews/urls.py` is mounted at the root by `config/urls.py`, beside `classes.urls`.
 - `.claude/` — Claude Code slash commands (`commands/`), subagents (`agents/`) and feature specs (`specs/`, created by `/create-spec`). See Claude Code tooling.
 
 ### Auth
@@ -308,3 +321,16 @@ Read-only by design; subjects are managed in the Django admin. Both routes are p
 | Method | Path | Status |
 | --- | --- | --- |
 | GET | `/availability/` | Implemented |
+
+### Reviews
+
+`GET /reviews/` is public; the other routes are for logged-in students.
+
+| Method | Path | Status |
+| --- | --- | --- |
+| GET | `/reviews/` | Implemented |
+| POST | `/reviews/` | Implemented |
+| GET | `/reviews/me/` | Implemented |
+| PUT | `/reviews/me/` | Implemented |
+| PATCH | `/reviews/me/` | Implemented |
+| DELETE | `/reviews/me/` | Implemented |

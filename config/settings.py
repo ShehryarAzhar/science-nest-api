@@ -62,6 +62,7 @@ INSTALLED_APPS = [
     "djoser",
     "corsheaders",
     "classes",
+    "reviews",
     "core",
 ]
 

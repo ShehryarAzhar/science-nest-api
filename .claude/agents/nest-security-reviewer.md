@@ -18,7 +18,7 @@ You review security only. Naming, structure, Django idioms and project conventio
 
 - **Framework**: Django 6.1 + Django REST Framework on Python 3.14, backed by MySQL
 - **Backend only**: a separate Next.js frontend consumes the API — responses are JSON, there are no templates
-- **Apps**: `core/` (custom user and auth), `classes/` (subjects, weekly classes, trial lessons, schedule, slots availability)
+- **Apps**: `core/` (custom user and auth), `classes/` (subjects, weekly classes, trial lessons, schedule, slots availability), `reviews/` (student reviews of the service)
 - **User model**: custom `core.User`, referenced via `settings.AUTH_USER_MODEL` / `get_user_model()`
 - **Student profile**: `classes.Student` (one-to-one to the user, required `phone_number`), created by the `post_save` handler in `core/signals.py` when a user registers with a phone number. `phone_number` is write-only on registration and read-only on `/auth/users/me/`; a student must only ever see their own. Superusers and admin-created users have no Student
 - **Auth**: delegated to Djoser + SimpleJWT, mounted under `auth/`; the header prefix is `JWT`, not `Bearer`
@@ -63,6 +63,7 @@ Out of scope — do not report findings on these:
 - Weekly classes, trial lessons, the schedule and availability require `IsAuthenticated`
 - Weekly classes, trial lessons, the schedule and availability also require `classes.permissions.IsStudent`, listed after `IsAuthenticated`: an anonymous request gets 401, a logged-in user without a Student gets 403
 - Subjects use the access level the spec states; do not assume
+- Reviews: `ReviewViewSet` is closed by default (`[IsAuthenticated, IsStudent]`) and opens only its `list` action (`GET /reviews/`) with `AllowAny`. Any other action, including a new one, that is reachable without a logged-in student is a finding
 - No view overrides `authentication_classes` in a way that bypasses JWT
 
 ### 2. Object-level authorization
@@ -71,6 +72,7 @@ Out of scope — do not report findings on these:
 - Requesting another student's booking by id returns 404 on retrieve, update and delete
 - The schedule returns only the logged-in student's data: the student is always `request.user.student`, never an id from the path, the query string or the body, and the view has no write method
 - Availability (`/availability/`) reads every student's bookings by design, but returns only `day`, `time`, `starts_at` and `mine`: its serializers list those fields by hand, and no id, student, user, subject, level, duration or completed flag reaches the response. `mine` compares with `request.user.student`; the route takes no id from the path, the query string or the body, and the view has no write method
+- A student's review is reached only at `/reviews/me/`, loaded from `request.user.student`; no review route takes a review, student or user id from the path, the query string or the body. The public `GET /reviews/` lists other students' reviews by design, but only approved ones (filtered in the queryset)
 - Timeslot clash checks are the deliberate exception: they must query every user's bookings. Their error messages must not reveal who holds the slot or any detail of that booking
 
 ### 3. Serializer exposure and mass assignment
@@ -78,6 +80,8 @@ Out of scope — do not report findings on these:
 - `user` (`student` on a weekly class or a trial lesson) is read-only or absent from writable fields
 - `completed` on a trial lesson is read-only in the API; it is set only in the Django admin
 - Subject prices are never writable through the API
+- A review's `approved` is read-only in the API; only the Django admin sets it to true. The public review serializer lists exactly `id`, `rating`, `comment`, `reviewer_name` and `created_at`, with no nested student or user, and `reviewer_name` never falls back to the username or email
+- The one-review-per-student rule is backed by the one-to-one from `Review` to `Student`; a race on it returns 400, not 500
 - No response includes another student's data, or user fields beyond what the spec lists
 
 ### 4. Server-side rule enforcement
