@@ -26,7 +26,7 @@ From Product requirements 7 (Reviews) in `CLAUDE.md`:
 12. The public list never includes an unapproved review, the student's own included, and never returns the reviewer's username, email, phone number, user id or student id.
 13. `reviewer_name` is the reviewer's first name and the first letter of their last name with a full stop (`Ali K.` for Ali Khan). It is worked out on every request, never stored, so it follows a change of name.
 14. `/reviews/me/` returns `id`, `rating`, `comment`, `approved`, `created_at` and `updated_at`.
-15. There is no average rating, no pagination and no route that retrieves one review by its id.
+15. There is no average rating and no route that retrieves one review by its id. (Pagination was added afterwards on `refactor/reviews`; see Requirements 33.)
 16. In the Django admin an admin approves or un-approves a review, edits its rating and comment, and deletes it. An admin's edit does not change `approved`.
 
 Decisions the user made on points the request left open (recorded in `CLAUDE.md` above):
@@ -37,7 +37,7 @@ Decisions the user made on points the request left open (recorded in `CLAUDE.md`
 20. **Approval** — hidden until approved, and hidden again after the student edits it.
 21. **Length** — at most 1000 characters.
 22. **Name shown** — "Ali K.", not "Ali" or "Ali Khan".
-23. **No average** — the public list is a plain list; the frontend can work out an average itself.
+23. **No average** — the public list gives no average rating; the frontend can work out an average itself.
 24. **Admin edits** — the admin can change the rating and the comment, not only approve or delete.
 
 Choices of this spec that follow the earlier features:
@@ -50,6 +50,10 @@ Choices of this spec that follow the earlier features:
 30. **Create response** — `POST /reviews/` answers 201 with the `/reviews/me/` shape (`approved: false`).
 31. **No create on PUT** — `PUT /reviews/me/` with no review is a 404; it does not create one. Reviews are created only with `POST /reviews/`.
 32. **Status codes** — `DELETE /reviews/me/` answers 204. A second `POST /reviews/` is a 400 with `non_field_errors: ["You have already written a review."]`. Unsupported methods (`PUT` / `PATCH` / `DELETE /reviews/`, `POST /reviews/me/`) answer 405.
+
+Added after the feature was built (branch `refactor/reviews`, at the user's request):
+
+33. **Pagination** — `GET /reviews/` is paginated, 10 reviews a page, selected with `?page=N` (page 1 when no page is given). The response is DRF's page-number envelope, `{"count", "next", "previous", "results"}`: `count` is the total number of approved reviews, `next` / `previous` are absolute URLs of the neighbouring pages or `null`, and `results` holds the page's reviews, each with the five public fields, in the order of Requirements 29. A page past the last one, or a non-integer `page`, is a 404 (DRF's "Invalid page."). The page size is fixed; there is no `page_size` query parameter. With no approved reviews the response is `{"count": 0, "next": null, "previous": null, "results": []}` with 200. `/reviews/me/` and `POST /reviews/` are not paginated.
 
 ## Deferred rules
 No deferred rules, and no earlier spec deferred a rule to this one.
@@ -123,7 +127,8 @@ Error messages live in `reviews/constants.py` with the constraint names, as `cla
 - `get_serializer_class()`: `PublicReviewSerializer` for `list`, `MyReviewSerializer` otherwise.
 - `perform_create()`: `serializer.save(student=self.request.user.student)`.
 - `me` — `@action(detail=False, methods=["get", "put", "patch", "delete"])`: loads the student's review with `get_object_or_404` on the scoped queryset (404 when there is none), then retrieves, updates (`partial=True` for `PATCH`) or deletes it (204). The same object-level permission check as a detail route is run (`self.check_object_permissions`).
-- No pagination class, no filters, no throttle.
+- `pagination_class = ReviewPagination` (`reviews/pagination.py`, a `PageNumberPagination` with `page_size = REVIEWS_PAGE_SIZE` = 10 from `reviews/constants.py`); it applies only to `list`. No default pagination class is set in `REST_FRAMEWORK`, so no other route changes.
+- No filters, no throttle.
 
 `reviews/urls.py`: a `SimpleRouter` with `router.register("reviews", ReviewViewSet, basename="review")`, giving `/reviews/` and `/reviews/me/`.
 
@@ -166,6 +171,7 @@ Already done when this spec was written: requirement 7 in `CLAUDE.md`, the API c
 - `reviews/serializers.py` — `PublicReviewSerializer`, `MyReviewSerializer`
 - `reviews/views.py` — `ReviewViewSet`
 - `reviews/urls.py` — the router
+- `reviews/pagination.py` — `ReviewPagination` (added on `refactor/reviews`)
 - `reviews/admin.py` — `ReviewAdmin`
 - `reviews/migrations/__init__.py` and `reviews/migrations/0001_initial.py` (generated)
 - `reviews/tests/__init__.py` — empty, so the package exists; delete the `tests.py` stub if `startapp` is used
@@ -195,7 +201,7 @@ No new dependencies.
 - The comment is plain text: stored as typed (after trimming), with no HTML or Markdown processing
 - Use `CharField(max_length=1000)` for `comment`, not an unbounded `TextField`
 - Do not change `/classes/`, `/trial-lessons/`, `/schedule/`, `/availability/`, `/subjects/` or `/auth/...`, their serializers or their validation
-- No average rating, no count, no pagination, no filters and no throttle on the routes
+- No average rating, no filters and no throttle on the routes. The public list is paginated 10 a page (Requirements 33); the only count is the pagination envelope's `count`. Pagination is set on `ReviewViewSet` only, never as a `REST_FRAMEWORK` default
 - Do not write tests during implementation
 
 ## Tests
@@ -210,7 +216,8 @@ Covered by `reviews/tests/test_reviews.py`, written and run with `/test-feature 
   - each item has exactly `id`, `rating`, `comment`, `reviewer_name` and `created_at`; no username, email, phone number, student or user id anywhere in the response
   - `reviewer_name` is `"Ali K."` for Ali Khan; `"Ali"` with an empty last name; `"Student"` with an empty first name; it changes after the user's name changes
   - newest `created_at` first
-  - with no approved reviews, `[]` with 200
+  - with no approved reviews, `{"count": 0, "next": null, "previous": null, "results": []}` with 200
+  - pagination: the response has exactly `count`, `next`, `previous` and `results`; with 25 approved reviews page 1 and page 2 hold 10 each and page 3 holds 5, `count` is 25 on every page, `next` / `previous` link the neighbouring pages and are `null` at the ends, and the pages together hold every approved review exactly once in newest-first order; unapproved reviews are not counted; `?page=4` (past the end), `?page=0` and `?page=abc` are 404; `?page_size=50` is ignored (still 10)
 - Create:
   - a valid rating and comment returns 201 with exactly `id`, `rating`, `comment`, `approved`, `created_at`, `updated_at`, and `approved` false, and the review belongs to the requesting student
   - `approved: true` in the body is ignored: the review is stored unapproved

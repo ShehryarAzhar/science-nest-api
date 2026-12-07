@@ -13,6 +13,11 @@ from reviews.models import Review
 PUBLIC_FIELDS = {'id', 'rating', 'comment', 'reviewer_name', 'created_at'}
 MY_FIELDS = {'id', 'rating', 'comment', 'approved', 'created_at', 'updated_at'}
 ALREADY_WRITTEN = 'You have already written a review.'
+ENVELOPE_FIELDS = {'count', 'next', 'previous', 'results'}
+
+
+def results(response):
+    return response.data['results']
 
 
 def make_student(first_name='Ali', last_name='Khan', **user_kwargs):
@@ -74,14 +79,19 @@ class TestListReviews:
 
         assert response.status_code == status.HTTP_200_OK
 
-    def test_if_no_approved_reviews_returns_empty_list(self, list_reviews):
+    def test_if_no_approved_reviews_returns_empty_page(self, list_reviews):
         _, student = make_student()
         make_review(student, approved=False)
 
         response = list_reviews()
 
         assert response.status_code == status.HTTP_200_OK
-        assert response.data == []
+        assert response.data == {
+            'count': 0,
+            'next': None,
+            'previous': None,
+            'results': [],
+        }
 
     def test_if_reviews_are_unapproved_they_are_not_listed(self, list_reviews):
         _, approved_student = make_student()
@@ -91,7 +101,7 @@ class TestListReviews:
 
         response = list_reviews()
 
-        assert [item['id'] for item in response.data] == [approved.id]
+        assert [item['id'] for item in results(response)] == [approved.id]
 
     def test_if_review_is_the_requesters_own_and_unapproved_it_is_not_listed(
         self, list_reviews, student_user
@@ -101,7 +111,7 @@ class TestListReviews:
 
         response = list_reviews()
 
-        assert response.data == []
+        assert results(response) == []
 
     def test_if_review_is_listed_returns_exactly_public_fields(self, list_reviews):
         user, student = make_student()
@@ -109,8 +119,8 @@ class TestListReviews:
 
         response = list_reviews()
 
-        assert len(response.data) == 1
-        item = response.data[0]
+        assert len(results(response)) == 1
+        item = results(response)[0]
         assert set(item.keys()) == PUBLIC_FIELDS
         assert item['id'] == review.id
         assert item['rating'] == 4
@@ -130,7 +140,7 @@ class TestListReviews:
         assert 'secret@example.com' not in body
         assert '+923001234567' not in body
         for key in ('username', 'email', 'phone_number', 'student', 'user'):
-            assert key not in response.data[0]
+            assert key not in results(response)[0]
 
     @pytest.mark.parametrize(
         'first_name, last_name, expected',
@@ -149,7 +159,7 @@ class TestListReviews:
 
         response = list_reviews()
 
-        assert response.data[0]['reviewer_name'] == expected
+        assert results(response)[0]['reviewer_name'] == expected
 
     def test_if_user_changes_name_reviewer_name_follows(self, list_reviews):
         user, student = make_student()
@@ -160,7 +170,7 @@ class TestListReviews:
 
         response = list_reviews()
 
-        assert response.data[0]['reviewer_name'] == 'Omar Z.'
+        assert results(response)[0]['reviewer_name'] == 'Omar Z.'
 
     def test_if_several_reviews_exist_newest_is_first(self, list_reviews):
         now = timezone.now()
@@ -176,7 +186,7 @@ class TestListReviews:
 
         response = list_reviews()
 
-        assert [item['id'] for item in response.data] == expected
+        assert [item['id'] for item in results(response)] == expected
 
     def test_if_created_at_is_equal_highest_id_is_first(self, list_reviews):
         same_time = timezone.now() - timedelta(days=1)
@@ -189,7 +199,7 @@ class TestListReviews:
 
         response = list_reviews()
 
-        assert [item['id'] for item in response.data] == sorted(ids, reverse=True)
+        assert [item['id'] for item in results(response)] == sorted(ids, reverse=True)
 
     def test_if_old_review_is_edited_and_reapproved_it_keeps_its_place(
         self, list_reviews
@@ -213,10 +223,133 @@ class TestListReviews:
 
         response = list_reviews()
 
-        assert [item['id'] for item in response.data] == [
+        assert [item['id'] for item in results(response)] == [
             new_review.id,
             old_review.id,
         ]
+
+    def test_if_list_is_returned_it_has_exactly_the_page_envelope(
+        self, list_reviews
+    ):
+        _, student = make_student()
+        make_review(student)
+
+        response = list_reviews()
+
+        assert set(response.data.keys()) == ENVELOPE_FIELDS
+        assert response.data['count'] == 1
+        assert response.data['next'] is None
+        assert response.data['previous'] is None
+
+
+@pytest.mark.django_db
+class TestListReviewsPagination:
+    def _make_approved(self, total):
+        now = timezone.now()
+        ids = []
+        for index in range(total):
+            _, student = make_student()
+            review = make_review(student)
+            Review.objects.filter(pk=review.pk).update(
+                created_at=now - timedelta(minutes=index)
+            )
+            ids.append(review.id)
+        return ids  # newest first
+
+    def test_if_25_reviews_exist_pages_hold_10_10_5(self, api_client):
+        self._make_approved(25)
+
+        sizes = [
+            len(results(api_client.get('/reviews/', {'page': page})))
+            for page in (1, 2, 3)
+        ]
+
+        assert sizes == [10, 10, 5]
+
+    def test_if_no_page_is_given_first_page_is_returned(self, api_client):
+        ids = self._make_approved(25)
+
+        response = api_client.get('/reviews/')
+
+        assert response.status_code == status.HTTP_200_OK
+        assert [item['id'] for item in results(response)] == ids[:10]
+
+    def test_if_pages_are_read_count_is_25_on_every_page(self, api_client):
+        self._make_approved(25)
+
+        counts = [
+            api_client.get('/reviews/', {'page': page}).data['count']
+            for page in (1, 2, 3)
+        ]
+
+        assert counts == [25, 25, 25]
+
+    def test_if_pages_are_read_next_and_previous_link_neighbours(
+        self, api_client
+    ):
+        self._make_approved(25)
+
+        page1 = api_client.get('/reviews/', {'page': 1}).data
+        page2 = api_client.get('/reviews/', {'page': 2}).data
+        page3 = api_client.get('/reviews/', {'page': 3}).data
+
+        assert page1['previous'] is None
+        assert 'page=2' in page1['next']
+        assert 'page=3' in page2['next']
+        assert page2['previous'] is not None
+        assert page3['next'] is None
+        assert 'page=2' in page3['previous']
+
+    def test_if_pages_are_read_every_review_appears_once_newest_first(
+        self, api_client
+    ):
+        ids = self._make_approved(25)
+
+        seen = []
+        for page in (1, 2, 3):
+            seen += [
+                item['id']
+                for item in results(api_client.get('/reviews/', {'page': page}))
+            ]
+
+        assert seen == ids
+
+    def test_if_reviews_are_unapproved_they_are_not_counted(self, api_client):
+        self._make_approved(12)
+        for _ in range(5):
+            _, student = make_student()
+            make_review(student, approved=False)
+
+        page1 = api_client.get('/reviews/', {'page': 1}).data
+        page2 = api_client.get('/reviews/', {'page': 2}).data
+
+        assert page1['count'] == 12
+        assert len(page1['results']) == 10
+        assert len(page2['results']) == 2
+
+    def test_if_page_is_past_the_end_returns_404(self, api_client):
+        self._make_approved(25)
+
+        response = api_client.get('/reviews/', {'page': 4})
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+
+    @pytest.mark.parametrize('page', ['0', 'abc'])
+    def test_if_page_is_invalid_returns_404(self, api_client, page):
+        self._make_approved(3)
+
+        response = api_client.get('/reviews/', {'page': page})
+
+        assert response.status_code == status.HTTP_404_NOT_FOUND
+
+    def test_if_page_size_is_sent_it_is_ignored(self, api_client):
+        self._make_approved(25)
+
+        response = api_client.get('/reviews/', {'page_size': 50})
+
+        assert response.status_code == status.HTTP_200_OK
+        assert len(results(response)) == 10
+        assert response.data['count'] == 25
 
 
 @pytest.mark.django_db
@@ -403,11 +536,11 @@ class TestCreateReview:
     ):
         create_review(valid_review)
 
-        assert api_client.get('/reviews/').data == []
+        assert results(api_client.get('/reviews/')) == []
 
         Review.objects.update(approved=True)
 
-        assert len(api_client.get('/reviews/').data) == 1
+        assert len(results(api_client.get('/reviews/'))) == 1
 
 
 @pytest.mark.django_db
@@ -594,7 +727,7 @@ class TestUpdateMyReview:
         assert response.data['approved'] is False
         review.refresh_from_db()
         assert review.approved is False
-        assert api_client.get('/reviews/').data == []
+        assert results(api_client.get('/reviews/')) == []
 
     def test_if_put_changes_values_approval_is_reset(
         self, api_client, student_user
@@ -624,7 +757,7 @@ class TestUpdateMyReview:
         assert response.data['approved'] is True
         review.refresh_from_db()
         assert review.approved is True
-        assert len(api_client.get('/reviews/').data) == 1
+        assert len(results(api_client.get('/reviews/'))) == 1
 
     def test_if_patch_has_same_values_approval_is_kept(
         self, api_client, student_user
