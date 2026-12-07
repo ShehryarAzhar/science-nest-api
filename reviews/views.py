@@ -8,6 +8,7 @@ from rest_framework.viewsets import GenericViewSet
 from classes.permissions import IsStudent
 
 from .models import Review
+from .pagination import ReviewPagination
 from .serializers import MyReviewSerializer, PublicReviewSerializer
 
 
@@ -18,6 +19,8 @@ class ReviewViewSet(
     # /reviews/{id}/: a student's own review is at /reviews/me/.
     # Closed by default; only the public list is opened in get_permissions().
     permission_classes = [IsAuthenticated, IsStudent]
+    # Pages only the public list; /reviews/me/ is one review.
+    pagination_class = ReviewPagination
 
     def get_permissions(self):
         if self.action == "list":
