@@ -1,6 +1,6 @@
 ---
 description: Writes and runs tests for a specific Science Nest API feature. Pass the feature name as argument e.g. /test-feature trial-lessons
-argument-hint: subjects | weekly-classes | trial-lessons | schedule | slots-availability | users
+argument-hint: subjects | weekly-classes | trial-lessons | schedule | slots-availability | reviews | users
 allowed-tools: Bash(uv run pytest:*)
 ---
 
@@ -10,7 +10,7 @@ in $ARGUMENTS.
 If no argument is provided, stop immediately and say:
 "Please provide a feature name. Usage: /test-feature
 <feature> e.g. /test-feature trial-lessons. Features:
-subjects, weekly-classes, trial-lessons, schedule, slots-availability, users"
+subjects, weekly-classes, trial-lessons, schedule, slots-availability, reviews, users"
 
 Look the feature up in this table:
 
@@ -22,11 +22,12 @@ Look the feature up in this table:
 | `trial-lessons` | `.claude/specs/04-trial-lessons.md` | Product requirements 4 (Trial lessons) | `/trial-lessons/` | `classes` | `classes/tests/test_trial_lessons.py` |
 | `schedule` | `.claude/specs/05-schedule.md` | Product requirements 5 (My schedule) | `/schedule/` | `classes` | `classes/tests/test_schedule.py` |
 | `slots-availability` | `.claude/specs/06-slots-availability.md` | Product requirements 6 (Slots availability) | `/availability/` | `classes` | `classes/tests/test_availability.py` |
+| `reviews` | `.claude/specs/07-reviews.md` | Product requirements 7 (Reviews) | `/reviews/` | `reviews` | `reviews/tests/test_reviews.py` |
 
 If $ARGUMENTS is not one of these features, stop
 immediately and say:
 "Unknown feature '$ARGUMENTS'. Features: subjects,
-weekly-classes, trial-lessons, schedule, slots-availability, users"
+weekly-classes, trial-lessons, schedule, slots-availability, reviews, users"
 
 If the feature's routes are still marked Stub in the
 "Implemented vs Stub Routes" section of `CLAUDE.md`,
