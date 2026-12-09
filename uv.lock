@@ -291,6 +291,15 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/ed/d2/61159bc6efd1bf16adc4a2a48f7ace2080d1f7aef054f606d1857cab490c/django-rest-framework-0.1.0.tar.gz", hash = "sha256:47a8f496fa69e3b6bd79f68dd7a1527d907d6b77f009e9db7cf9bb21cc565e4a", size = 969, upload-time = "2017-07-20T17:14:33.345Z" }
 
 [[package]]
+name = "django-tidb"
+version = "6.1.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/e4/08/8d50ed9393d0f969676dfcd107bfbf088f999a604a902a2d24f6d1b86bfd/django_tidb-6.1.0.tar.gz", hash = "sha256:273dc460aeb43eef6ec4e13561c057dce7f2a002529d3c47f0c7809b236176e6", size = 27173, upload-time = "2026-12-08T01:19:34.574Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/b0/42/4a62d05cc5ca9aac1987d418804f69df7b097ca813c995e240b57b46a463/django_tidb-6.1.0-py3-none-any.whl", hash = "sha256:8e9d82394b251ad6a0f0723bfb16e9cec94bd1937cb676b24f1fb6c55390feda", size = 26522, upload-time = "2026-12-08T01:19:33.426Z" },
+]
+
+[[package]]
 name = "djangorestframework"
 version = "3.18.1"
 source = { registry = "https://pypi.org/simple" }
@@ -530,6 +539,7 @@ dependencies = [
     { name = "django" },
     { name = "django-cors-headers" },
     { name = "django-rest-framework" },
+    { name = "django-tidb" },
     { name = "djangorestframework-simplejwt" },
     { name = "djoser" },
     { name = "gunicorn" },
@@ -550,6 +560,7 @@ requires-dist = [
     { name = "django", specifier = ">=6.1.1" },
     { name = "django-cors-headers", specifier = ">=4.9.0" },
     { name = "django-rest-framework", specifier = ">=0.1.0" },
+    { name = "django-tidb", specifier = ">=6.1.0" },
     { name = "djangorestframework-simplejwt", specifier = ">=5.5.1" },
     { name = "djoser", specifier = ">=2.3.4" },
     { name = "gunicorn", specifier = ">=26.2.0" },

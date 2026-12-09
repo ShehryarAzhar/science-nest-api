@@ -110,12 +110,18 @@ WSGI_APPLICATION = "config.wsgi.application"
 
 DATABASES = {
     "default": {
-        "ENGINE": "django.db.backends.mysql",
+        "ENGINE": os.getenv("DB_ENGINE", "django.db.backends.mysql"),
         "NAME": os.getenv("DB_NAME", "science-nest"),
         "HOST": os.getenv("DB_HOST", "localhost"),
         "PORT": os.getenv("DB_PORT", "3306"),
         "USER": os.getenv("DB_USER", "root"),
         "PASSWORD": os.getenv("DB_PASSWORD", ""),
+        "OPTIONS": {
+            "ssl_mode": "VERIFY_IDENTITY",
+            "ssl": {
+                "ca": str(BASE_DIR / "isrgrootx1.pem"),
+            },
+        },
     }
 }
 
