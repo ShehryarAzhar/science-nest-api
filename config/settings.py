@@ -108,6 +108,12 @@ WSGI_APPLICATION = "config.wsgi.application"
 # Database
 # https://docs.djangoproject.com/en/6.1/ref/settings/#databases
 
+# A CA certificate file, relative to the repo root (e.g. isrgrootx1.pem for
+# TiDB Cloud). When set, the connection uses TLS and verifies the server's
+# certificate and hostname against it; left unset (a local MySQL), no TLS
+# options are passed.
+DB_SSL_CA = os.getenv("DB_SSL_CA")
+
 DATABASES = {
     "default": {
         "ENGINE": os.getenv("DB_ENGINE", "django.db.backends.mysql"),
@@ -116,12 +122,14 @@ DATABASES = {
         "PORT": os.getenv("DB_PORT", "3306"),
         "USER": os.getenv("DB_USER", "root"),
         "PASSWORD": os.getenv("DB_PASSWORD", ""),
-        "OPTIONS": {
-            "ssl_mode": "VERIFY_IDENTITY",
-            "ssl": {
-                "ca": str(BASE_DIR / "isrgrootx1.pem"),
-            },
-        },
+        "OPTIONS": (
+            {
+                "ssl_mode": "VERIFY_IDENTITY",
+                "ssl": {"ca": str(BASE_DIR / DB_SSL_CA)},
+            }
+            if DB_SSL_CA
+            else {}
+        ),
     }
 }
 
